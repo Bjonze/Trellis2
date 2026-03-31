@@ -16,6 +16,11 @@ import numpy as np
 from torchvision import utils
 from torch.utils.tensorboard import SummaryWriter
 
+try:
+    import wandb
+except ImportError:
+    wandb = None
+
 from .utils import *
 from ..utils.general_utils import *
 from ..utils.data_utils import recursive_to_device, cycle, ResumableSampler
@@ -61,6 +66,7 @@ class BasicTrainer:
         models,
         dataset,
         *,
+        eval_dataset=None,
         output_dir,
         load_dir,
         step,
@@ -82,6 +88,11 @@ class BasicTrainer:
         log_param_stats=False,
         prefetch_data=True,
         snapshot_batch_size=4,
+        snapshot_num_samples=64,
+        initial_snapshot_num_samples=64,
+        snapshot_dataset_num_samples=100,
+        init_ddpcheck=False,
+        wandb_config=None,
         i_print=1000,
         i_log=500,
         i_sample=10000,
@@ -93,6 +104,7 @@ class BasicTrainer:
 
         self.models = models
         self.dataset = dataset
+        self.eval_dataset = eval_dataset if eval_dataset is not None else dataset
         self.batch_split = batch_split if batch_split is not None else 1
         self.max_steps = max_steps
         self.optimizer_config = optimizer
@@ -110,6 +122,12 @@ class BasicTrainer:
         self.log_param_stats = log_param_stats
         self.prefetch_data = prefetch_data
         self.snapshot_batch_size = snapshot_batch_size
+        self.snapshot_num_samples = snapshot_num_samples
+        self.initial_snapshot_num_samples = initial_snapshot_num_samples
+        self.snapshot_dataset_num_samples = snapshot_dataset_num_samples
+        self.init_ddpcheck = init_ddpcheck
+        self.wandb_config = copy.deepcopy(wandb_config)
+        self.wandb_run = None
         self.log = []
         if self.prefetch_data:
             self._data_prefetched = None
@@ -125,7 +143,7 @@ class BasicTrainer:
             # Multi-GPU params
             self.world_size = dist.get_world_size()
             self.rank = dist.get_rank()
-            self.local_rank = dist.get_rank() % torch.cuda.device_count()
+            self.local_rank = int(os.environ.get('LOCAL_RANK', dist.get_rank() % max(torch.cuda.device_count(), 1)))
             self.is_master = self.rank == 0
         else:
             # Single-GPU params
@@ -153,13 +171,28 @@ class BasicTrainer:
             os.makedirs(os.path.join(self.output_dir, 'ckpts'), exist_ok=True)
             os.makedirs(os.path.join(self.output_dir, 'samples'), exist_ok=True)
             self.writer = SummaryWriter(os.path.join(self.output_dir, 'tb_logs'))
+            self._init_wandb()
 
-        if self.parallel_mode == 'ddp' and self.world_size > 1:
+        if self.parallel_mode == 'ddp' and self.world_size > 1 and self.init_ddpcheck:
             self.check_ddp()
             
         if self.is_master:
             print('\n\nTrainer initialized.')
             print(self)
+
+    def _init_wandb(self):
+        if self.wandb_config is None:
+            return
+        if wandb is None:
+            raise ImportError('wandb is not installed, but wandb logging is enabled in the trainer config.')
+
+        if wandb.run is not None:
+            wandb.finish()
+
+        wandb_args = copy.deepcopy(self.wandb_config)
+        wandb_args.setdefault('dir', self.output_dir)
+        wandb_args.setdefault('name', os.path.basename(os.path.abspath(self.output_dir)))
+        self.wandb_run = wandb.init(**wandb_args)
 
     def __str__(self):
         lines = []
@@ -168,6 +201,8 @@ class BasicTrainer:
         for name, model in self.models.items():
             lines.append(f'    - {name}: {model.__class__.__name__}')
         lines.append(f'  - Dataset: {indent(str(self.dataset), 2)}')
+        if self.eval_dataset is not self.dataset:
+            lines.append(f'  - Eval dataset: {indent(str(self.eval_dataset), 2)}')
         lines.append(f'  - Dataloader:')
         lines.append(f'    - Sampler: {self.dataloader.sampler.__class__.__name__}')
         lines.append(f'    - Num workers: {self.dataloader.num_workers}')
@@ -198,6 +233,24 @@ class BasicTrainer:
             if hasattr(model, 'device'):
                 return model.device
         return next(list(self.models.values())[0].parameters()).device
+
+    def _expected_training_device(self) -> torch.device:
+        if torch.cuda.is_available():
+            return torch.device(f'cuda:{self.local_rank}')
+        return torch.device('cpu')
+
+    def _validate_model_devices(self, model_name, model):
+        expected_device = self._expected_training_device()
+        param_devices = {param.device for param in model.parameters()}
+        buffer_devices = {buffer.device for buffer in model.buffers()}
+        unexpected_param_devices = sorted({str(device) for device in param_devices if device != expected_device})
+        unexpected_buffer_devices = sorted({str(device) for device in buffer_devices if device != expected_device})
+        if unexpected_param_devices or unexpected_buffer_devices:
+            raise RuntimeError(
+                f'Model {model_name} is not fully placed on {expected_device} for rank {self.rank}. '
+                f'Unexpected parameter devices: {unexpected_param_devices or "none"}; '
+                f'unexpected buffer devices: {unexpected_buffer_devices or "none"}.'
+            )
             
     def init_models_and_more(self, **kwargs):
         """
@@ -205,16 +258,23 @@ class BasicTrainer:
         """
         if self.world_size > 1:
             # Prepare distributed data parallel
-            self.training_models = {
-                name: DDP(
+            self.training_models = {}
+            expected_device = self._expected_training_device()
+            for name, model in self.models.items():
+                self._validate_model_devices(name, model)
+                num_trainable_params = sum(param.numel() for param in model.parameters() if param.requires_grad)
+                print(
+                    f'[DDP][rank {self.rank}] Wrapping {name} on {expected_device} '
+                    f'with {num_trainable_params} trainable parameters.',
+                    flush=True,
+                )
+                self.training_models[name] = DDP(
                     model,
                     device_ids=[self.local_rank],
                     output_device=self.local_rank,
                     bucket_cap_mb=128,
-                    find_unused_parameters=False
+                    find_unused_parameters=False,
                 )
-                for name, model in self.models.items()
-            }
         else:
             self.training_models = self.models
 
@@ -478,7 +538,7 @@ class BasicTrainer:
         Convert a sample to an image.
         """
         if hasattr(self.dataset, 'visualize_sample'):
-            return self.dataset.visualize_sample(sample)
+            return self.eval_dataset.visualize_sample(sample)
         else:
             return sample
 
@@ -488,11 +548,11 @@ class BasicTrainer:
         Sample images from the dataset.
         """
         dataloader = torch.utils.data.DataLoader(
-            self.dataset,
+            self.eval_dataset,
             batch_size=batch_size,
             num_workers=1,
             shuffle=True,
-            collate_fn=self.dataset.collate_fn if hasattr(self.dataset, 'collate_fn') else None,
+            collate_fn=self.eval_dataset.collate_fn if hasattr(self.eval_dataset, 'collate_fn') else None,
         )
         save_cfg = {}
         for i in range(0, num_samples, batch_size):
@@ -510,12 +570,14 @@ class BasicTrainer:
                     save_cfg['dataset'] = []
                 save_cfg['dataset'].append(vis)
         for name, image in save_cfg.items():
+            if not all(isinstance(x, torch.Tensor) for x in image):
+                continue
             utils.save_image(
                 torch.cat(image, dim=0),
                 os.path.join(self.output_dir, 'samples', f'{name}.jpg'),
                 nrow=int(np.sqrt(num_samples)),
                 normalize=True,
-                value_range=self.dataset.value_range,
+                value_range=self.eval_dataset.value_range,
             )
 
     @torch.no_grad()
@@ -569,7 +631,7 @@ class BasicTrainer:
                         os.path.join(self.output_dir, 'samples', suffix, f'{key}_{suffix}.jpg'),
                         nrow=int(np.sqrt(num_samples)),
                         normalize=True,
-                        value_range=self.dataset.value_range,
+                        value_range=self.eval_dataset.value_range,
                     )
                 elif samples[key]['type'] == 'number':
                     min = samples[key]['value'].min()
@@ -791,6 +853,8 @@ class BasicTrainer:
         log_show = dict_flatten(log_show, sep='/')
         for key, value in log_show.items():
             self.writer.add_scalar(key, value, self.step)
+        if self.wandb_run is not None:
+            self.wandb_run.log({key: float(value) for key, value in log_show.items()}, step=self.step)
         self.log = []
         
     def check_abort(self):
@@ -818,11 +882,13 @@ class BasicTrainer:
         """
         if self.is_master:
             print('\nStarting training...')
-            self.snapshot_dataset(batch_size=self.snapshot_batch_size)
-        if self.step == 0:
-            self.snapshot(suffix='init', batch_size=self.snapshot_batch_size)
-        else: # resume
-            self.snapshot(suffix=f'resume_step{self.step:07d}', batch_size=self.snapshot_batch_size)
+            if self.snapshot_dataset_num_samples > 0:
+                self.snapshot_dataset(num_samples=self.snapshot_dataset_num_samples, batch_size=self.snapshot_batch_size)
+        if self.initial_snapshot_num_samples > 0:
+            if self.step == 0:
+                self.snapshot(suffix='init', num_samples=self.initial_snapshot_num_samples, batch_size=self.snapshot_batch_size)
+            else: # resume
+                self.snapshot(suffix=f'resume_step{self.step:07d}', num_samples=self.initial_snapshot_num_samples, batch_size=self.snapshot_batch_size)
 
         time_last_print = 0.0
         time_elapsed = 0.0
@@ -855,7 +921,7 @@ class BasicTrainer:
 
             # Sample images
             if self.step % self.i_sample == 0:
-                self.snapshot()
+                self.snapshot(num_samples=self.snapshot_num_samples)
 
             if self.is_master:
                 self.log.append((self.step, {}))
@@ -888,11 +954,16 @@ class BasicTrainer:
             # Check abort
             self.check_abort()
 
-        self.snapshot(suffix='final', batch_size=self.snapshot_batch_size)
+        if self.snapshot_num_samples > 0:
+            self.snapshot(suffix='final', num_samples=self.snapshot_num_samples, batch_size=self.snapshot_batch_size)
         if self.world_size > 1:
             dist.barrier()
         if self.is_master:
+            if len(self.log) > 0:
+                self.save_logs()
             self.writer.close()
+            if self.wandb_run is not None:
+                self.wandb_run.finish()
             print('Training finished.')
             
     def profile(self, wait=2, warmup=3, active=5):

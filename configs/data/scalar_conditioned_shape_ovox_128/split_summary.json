@@ -1,0 +1,14 @@
+{
+    "seed": 20260310,
+    "test_ratio": 0.1,
+    "num_source_instances": 7706,
+    "num_train_instances_original": 6935,
+    "num_test_instances_original": 771,
+    "num_latent_instances": 7706,
+    "num_conditioning_instances": 7588,
+    "num_available_intersection": 7588,
+    "num_train_instances_filtered": 6826,
+    "num_test_instances_filtered": 762,
+    "excluded_from_train_due_to_missing_match": 109,
+    "excluded_from_test_due_to_missing_match": 9
+}

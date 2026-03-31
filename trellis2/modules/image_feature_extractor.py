@@ -2,7 +2,6 @@ from typing import *
 import torch
 import torch.nn.functional as F
 from torchvision import transforms
-from transformers import DINOv3ViTModel
 import numpy as np
 from PIL import Image
 
@@ -59,12 +58,27 @@ class DinoV2FeatureExtractor:
 class DinoV3FeatureExtractor:
     """
     Feature extractor for DINOv3 models.
+
+    Supports loading weights from either HuggingFace transformers (default) or
+    a local checkpoint via timm. Pass ``checkpoint_path`` to use a local .pth
+    file or ``"timm"`` to auto-download via the timm library.
     """
-    def __init__(self, model_name: str, image_size=512):
+    def __init__(self, model_name: str, image_size=512, checkpoint_path: str = None):
         self.model_name = model_name
-        self.model = DINOv3ViTModel.from_pretrained(model_name)
-        self.model.eval()
         self.image_size = image_size
+        self._use_timm = checkpoint_path is not None
+
+        if checkpoint_path is not None:
+            import timm
+            self.model = timm.create_model(
+                'vit_large_patch16_dinov3.lvd1689m',
+                pretrained=(checkpoint_path == "timm"),
+                checkpoint_path=checkpoint_path if checkpoint_path != "timm" else "",
+            )
+        else:
+            from transformers import DINOv3ViTModel
+            self.model = DINOv3ViTModel.from_pretrained(model_name)
+        self.model.eval()
         self.transform = transforms.Compose([
             transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
@@ -79,17 +93,26 @@ class DinoV3FeatureExtractor:
         self.model.cpu()
 
     def extract_features(self, image: torch.Tensor) -> torch.Tensor:
-        image = image.to(self.model.embeddings.patch_embeddings.weight.dtype)
-        hidden_states = self.model.embeddings(image, bool_masked_pos=None)
-        position_embeddings = self.model.rope_embeddings(image)
+        if self._use_timm:
+            image = image.to(self.model.patch_embed.proj.weight.dtype)
+            x = self.model.patch_embed(image)
+            x, rot_pos_embed = self.model._pos_embed(x)
+            x = self.model.norm_pre(x)
+            for blk in self.model.blocks:
+                x = blk(x, rope=rot_pos_embed)
+            return F.layer_norm(x, x.shape[-1:])
+        else:
+            image = image.to(self.model.embeddings.patch_embeddings.weight.dtype)
+            hidden_states = self.model.embeddings(image, bool_masked_pos=None)
+            position_embeddings = self.model.rope_embeddings(image)
 
-        for i, layer_module in enumerate(self.model.layer):
-            hidden_states = layer_module(
-                hidden_states,
-                position_embeddings=position_embeddings,
-            )
+            for i, layer_module in enumerate(self.model.layer):
+                hidden_states = layer_module(
+                    hidden_states,
+                    position_embeddings=position_embeddings,
+                )
 
-        return F.layer_norm(hidden_states, hidden_states.shape[-1:])
+            return F.layer_norm(hidden_states, hidden_states.shape[-1:])
         
     @torch.no_grad()
     def __call__(self, image: Union[torch.Tensor, List[Image.Image]]) -> torch.Tensor:

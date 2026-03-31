@@ -5,16 +5,23 @@ __attributes = {
     'SparseStructureEncoder': 'sparse_structure_vae',
     'SparseStructureDecoder': 'sparse_structure_vae',
     'SparseStructureFlowModel': 'sparse_structure_flow',
+    'ScalarFeatureConditioner': 'scalar_conditioner',
     
-    # SLat Generation
+    # SLat Generation (continuous flow matching)
     'SLatFlowModel': 'structured_latent_flow',
     'ElasticSLatFlowModel': 'structured_latent_flow',
+
+    # SLat Generation (discrete VQ-Diffusion)
+    'SLatVQDiffusionModel': 'structured_latent_vq_diffusion',
+    'ElasticSLatVQDiffusionModel': 'structured_latent_vq_diffusion',
     
     # SC-VAEs
     'SparseUnetVaeEncoder': 'sc_vaes.sparse_unet_vae',
     'SparseUnetVaeDecoder': 'sc_vaes.sparse_unet_vae',
     'FlexiDualGridVaeEncoder': 'sc_vaes.fdg_vae',
-    'FlexiDualGridVaeDecoder': 'sc_vaes.fdg_vae'
+    'FlexiDualGridVaeDecoder': 'sc_vaes.fdg_vae',
+    'FlexiDualGridVQEncoder': 'sc_vaes.fdg_vqvae',
+    'FlexiDualGridVQDecoder': 'sc_vaes.fdg_vqvae',
 }
 
 __submodules = []
@@ -72,7 +79,10 @@ def from_pretrained(path: str, **kwargs):
 if __name__ == '__main__':
     from .sparse_structure_vae import SparseStructureEncoder, SparseStructureDecoder
     from .sparse_structure_flow import SparseStructureFlowModel
+    from .scalar_conditioner import ScalarFeatureConditioner
     from .structured_latent_flow import SLatFlowModel, ElasticSLatFlowModel
+    from .structured_latent_vq_diffusion import SLatVQDiffusionModel, ElasticSLatVQDiffusionModel
         
     from .sc_vaes.sparse_unet_vae import SparseUnetVaeEncoder, SparseUnetVaeDecoder
     from .sc_vaes.fdg_vae import FlexiDualGridVaeEncoder, FlexiDualGridVaeDecoder
+    from .sc_vaes.fdg_vqvae import FlexiDualGridVQEncoder, FlexiDualGridVQDecoder

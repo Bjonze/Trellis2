@@ -15,6 +15,7 @@ from .flow_matching import FlowMatchingTrainer
 from .mixins.classifier_free_guidance import ClassifierFreeGuidanceMixin
 from .mixins.text_conditioned import TextConditionedMixin
 from .mixins.image_conditioned import ImageConditionedMixin, MultiImageConditionedMixin
+from .mixins.scalar_conditioned import ScalarConditionedMixin
 
 
 class SparseFlowMatchingTrainer(FlowMatchingTrainer):
@@ -124,11 +125,11 @@ class SparseFlowMatchingTrainer(FlowMatchingTrainer):
         verbose: bool = False,
     ) -> Dict:
         dataloader = DataLoader(
-            copy.deepcopy(self.dataset),
+            self.eval_dataset,
             batch_size=num_samples,
             shuffle=True,
             num_workers=0,
-            collate_fn=self.dataset.collate_fn if hasattr(self.dataset, 'collate_fn') else None,
+            collate_fn=self.eval_dataset.collate_fn if hasattr(self.eval_dataset, 'collate_fn') else None,
         )
         data = next(iter(dataloader))
 
@@ -321,5 +322,12 @@ class MultiImageConditionedSparseFlowMatchingCFGTrainer(MultiImageConditionedMix
         sigma_min (float): Minimum noise level.
         p_uncond (float): Probability of dropping conditions.
         image_cond_model (str): Image conditioning model.
+    """
+    pass
+
+
+class ScalarConditionedSparseFlowMatchingCFGTrainer(ScalarConditionedMixin, SparseFlowMatchingCFGTrainer):
+    """
+    Trainer for sparse scalar-conditioned diffusion model with flow matching objective and classifier-free guidance.
     """
     pass

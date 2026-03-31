@@ -1,5 +1,7 @@
 from typing import *
+import math
 import torch
+import torch.nn.functional as F
 from .. import VarLenTensor
 from .. import config
 
@@ -211,6 +213,44 @@ def sparse_scaled_dot_product_attention(*args, **kwargs):
             max_q_seqlen = max(q_seqlen)
             max_kv_seqlen = max(kv_seqlen)
         out = flash_attn_3.flash_attn_varlen_func(q, k, v, cu_seqlens_q, cu_seqlens_kv, max_q_seqlen, max_kv_seqlen)
+    elif config.ATTN == 'sdpa':
+        if num_all_args == 1:
+            q, k, v = qkv.unbind(dim=1)
+        elif num_all_args == 2:
+            k, v = kv.unbind(dim=1)
+        # q: [T_Q, H, Ci], k: [T_KV, H, Ci], v: [T_KV, H, Co]
+        N = len(q_seqlen)
+        max_q = max(q_seqlen)
+        max_kv = max(kv_seqlen)
+        H = q.shape[-2]
+        CI = q.shape[-1]
+        CO = v.shape[-1]
+        # Pad into batched tensors [N, max_len, H, C]
+        q_padded = q.new_zeros(N, max_q, H, CI)
+        k_padded = k.new_zeros(N, max_kv, H, CI)
+        v_padded = v.new_zeros(N, max_kv, H, CO)
+        q_off, kv_off = 0, 0
+        for i in range(N):
+            ql, kvl = q_seqlen[i], kv_seqlen[i]
+            q_padded[i, :ql] = q[q_off:q_off + ql]
+            k_padded[i, :kvl] = k[kv_off:kv_off + kvl]
+            v_padded[i, :kvl] = v[kv_off:kv_off + kvl]
+            q_off += ql
+            kv_off += kvl
+        # Create causal-free mask [N, 1, max_q, max_kv]
+        attn_mask = q.new_zeros(N, 1, max_q, max_kv, dtype=torch.bool)
+        for i in range(N):
+            attn_mask[i, :, :q_seqlen[i], :kv_seqlen[i]] = True
+        # SDPA expects [N, H, L, C]
+        out_padded = F.scaled_dot_product_attention(
+            q_padded.permute(0, 2, 1, 3),
+            k_padded.permute(0, 2, 1, 3),
+            v_padded.permute(0, 2, 1, 3),
+            attn_mask=attn_mask,
+        ).permute(0, 2, 1, 3)  # [N, max_q, H, CO]
+        # Unpad
+        out_parts = [out_padded[i, :q_seqlen[i]] for i in range(N)]
+        out = torch.cat(out_parts, dim=0)
     else:
         raise ValueError(f"Unknown attention module: {config.ATTN}")
     

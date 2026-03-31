@@ -10,6 +10,38 @@ from PIL import Image
 from torch.utils.data import Dataset
 
 
+class DatasetSubset(Dataset):
+    """
+    Lightweight dataset subset wrapper that preserves dataset-specific helpers.
+    """
+
+    def __init__(self, dataset: Dataset, indices: Sequence[int], name: Optional[str] = None):
+        super().__init__()
+        self.dataset = dataset
+        self.indices = list(indices)
+        self.name = name or 'subset'
+        if hasattr(dataset, 'loads'):
+            self.loads = [dataset.loads[i] for i in self.indices]
+
+    def __len__(self):
+        return len(self.indices)
+
+    def __getitem__(self, index):
+        return self.dataset[self.indices[index]]
+
+    def __getattr__(self, name):
+        return getattr(self.dataset, name)
+
+    def __str__(self):
+        lines = [
+            self.__class__.__name__,
+            f'  - Name: {self.name}',
+            f'  - Total instances: {len(self)}',
+            f'  - Base dataset: {self.dataset.__class__.__name__}',
+        ]
+        return '\n'.join(lines)
+
+
 class StandardDatasetBase(Dataset):
     """
     Base class for standard datasets.

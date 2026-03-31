@@ -1,0 +1,152 @@
+{
+    "models": {
+        "denoiser": {
+            "name": "ElasticSLatFlowModel",
+            "args": {
+                "resolution": 16,
+                "in_channels": 16,
+                "out_channels": 16,
+                "model_channels": 384,
+                "cond_channels": 128,
+                "num_blocks": 8,
+                "num_heads": 8,
+                "mlp_ratio": 4,
+                "pe_mode": "rope",
+                "share_mod": true,
+                "initialization": "scaled",
+                "qk_rms_norm": true,
+                "qk_rms_norm_cross": true
+            }
+        },
+        "conditioner": {
+            "name": "ScalarFeatureConditioner",
+            "args": {
+                "num_features": 18,
+                "token_channels": 128,
+                "hidden_channels": 256,
+                "num_layers": 2,
+                "num_heads": 4,
+                "mlp_ratio": 4.0,
+                "dropout": 0.0
+            }
+        }
+    },
+    "train_dataset": {
+        "name": "ScalarConditionedSLatShape",
+        "args": {
+            "resolution": 128,
+            "conditioning_root": "/home/bmsha/data/conditioning",
+            "feature_names": [
+                "tortuosity",
+                "centerline_length",
+                "max_geodesic_distance",
+                "volume",
+                "angle_ostium_laa",
+                "cl_cut_25_elongation",
+                "cl_cut_25_cutarea",
+                "cl_cut_50_elongation",
+                "cl_cut_50_cutarea",
+                "cl_cut_75_elongation",
+                "cl_cut_75_cutarea",
+                "radii_95",
+                "normalized_shape_index",
+                "elongation",
+                "flatness",
+                "surface_area",
+                "ostium_major_axis_length",
+                "ostium_minor_axis_length"
+            ],
+            "instance_list": "configs/data/scalar_conditioned_shape_ovox_128/train_instances.txt",
+            "conditioning_suffixes_to_strip": ["_ovox"],
+            "max_tokens": 100000,
+            "slat_dec_path": "outputs/shape_vae_ovox_16",
+            "slat_dec_ckpt": "latest"
+        }
+    },
+    "eval_dataset": {
+        "name": "ScalarConditionedSLatShape",
+        "args": {
+            "resolution": 128,
+            "conditioning_root": "/home/bmsha/data/conditioning",
+            "feature_names": [
+                "tortuosity",
+                "centerline_length",
+                "max_geodesic_distance",
+                "volume",
+                "angle_ostium_laa",
+                "cl_cut_25_elongation",
+                "cl_cut_25_cutarea",
+                "cl_cut_50_elongation",
+                "cl_cut_50_cutarea",
+                "cl_cut_75_elongation",
+                "cl_cut_75_cutarea",
+                "radii_95",
+                "normalized_shape_index",
+                "elongation",
+                "flatness",
+                "surface_area",
+                "ostium_major_axis_length",
+                "ostium_minor_axis_length"
+            ],
+            "instance_list": "configs/data/scalar_conditioned_shape_ovox_128/test_instances.txt",
+            "conditioning_suffixes_to_strip": ["_ovox"],
+            "max_tokens": 100000,
+            "slat_dec_path": "outputs/shape_vae_ovox_16",
+            "slat_dec_ckpt": "latest"
+        }
+    },
+    "trainer": {
+        "name": "ScalarConditionedSparseFlowMatchingCFGTrainer",
+        "args": {
+            "max_steps": 1000000,
+            "batch_size_per_gpu": 8,
+            "batch_split": 2,
+            "snapshot_batch_size": 2,
+            "snapshot_num_samples": 16,
+            "initial_snapshot_num_samples": 0,
+            "snapshot_dataset_num_samples": 16,
+            "wandb_config": {
+                "project": "trellis2-scalar-flow",
+                "name": "slat_flow_scalar2shape_dit_16_bf16",
+                "mode": "online"
+            },
+            "optimizer": {
+                "name": "AdamW",
+                "args": {
+                    "lr": 0.0001,
+                    "weight_decay": 0.01,
+                    "betas": [0.9, 0.95],
+                    "eps": 1e-8
+                }
+            },
+            "ema_rate": [
+                0.9999
+            ],
+            "mix_precision_mode": "amp",
+            "mix_precision_dtype": "bfloat16",
+            "elastic": {
+                "name": "LinearMemoryController",
+                "args": {
+                    "target_ratio": 0.75,
+                    "max_mem_ratio_start": 0.5
+                }
+            },
+            "grad_clip": {
+                "name": "AdaptiveGradClipper",
+                "args": {
+                    "max_norm": 1.0,
+                    "clip_percentile": 95
+                }
+            },
+            "i_log": 500,
+            "i_sample": 10000,
+            "i_save": 10000,
+            "p_uncond": 0.1,
+            "t_schedule": {
+                "name": "uniform",
+                "args": {}
+            },
+            "sigma_min": 1e-5
+        }
+    }
+}

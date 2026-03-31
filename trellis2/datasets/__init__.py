@@ -2,6 +2,7 @@ import importlib
 
 __attributes = {
     'FlexiDualGridDataset': 'flexi_dual_grid',
+    'OvoxFlexiDualGridDataset': 'ovox_flexi_dual_grid',
     'SparseVoxelPbrDataset':'sparse_voxel_pbr',
     
     'SparseStructureLatent': 'sparse_structure_latent',
@@ -12,6 +13,8 @@ __attributes = {
     'ImageConditionedSLat': 'structured_latent',
     'SLatShape': 'structured_latent_shape',
     'ImageConditionedSLatShape': 'structured_latent_shape',
+    'ScalarConditionedSLatShape': 'structured_latent_shape',
+    'ScalarConditionedSLatShapeVQ': 'structured_latent_shape_vq',
     'SLatPbr': 'structured_latent_svpbr',
     'ImageConditionedSLatPbr': 'structured_latent_svpbr',
 }
@@ -37,10 +40,12 @@ def __getattr__(name):
 # For Pylance
 if __name__ == '__main__':    
     from .flexi_dual_grid import FlexiDualGridDataset
+    from .ovox_flexi_dual_grid import OvoxFlexiDualGridDataset
     from .sparse_voxel_pbr import SparseVoxelPbrDataset
     
     from .sparse_structure_latent import SparseStructureLatent, ImageConditionedSparseStructureLatent
     from .structured_latent import SLat, ImageConditionedSLat
-    from .structured_latent_shape import SLatShape, ImageConditionedSLatShape
+    from .structured_latent_shape import SLatShape, ImageConditionedSLatShape, ScalarConditionedSLatShape
+    from .structured_latent_shape_vq import ScalarConditionedSLatShapeVQ
     from .structured_latent_svpbr import SLatPbr, ImageConditionedSLatPbr
     

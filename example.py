@@ -1,6 +1,7 @@
 import os
 os.environ['OPENCV_IO_ENABLE_OPENEXR'] = '1'
 os.environ["PYTORCH_CUDA_ALLOC_CONF"] = "expandable_segments:True"  # Can save GPU memory
+os.environ['ATTN_BACKEND'] = 'sdpa'  # Use PyTorch native SDPA (no flash_attn needed)
 import cv2
 import imageio
 from PIL import Image
@@ -17,17 +18,21 @@ envmap = EnvMap(torch.tensor(
 ))
 
 # 2. Load Pipeline
-pipeline = Trellis2ImageTo3DPipeline.from_pretrained("microsoft/TRELLIS.2-4B")
+# Use dinov3_checkpoint="timm" to load DINOv3 weights via timm (no HF access needed),
+# or pass a local .pth path: dinov3_checkpoint="/path/to/checkpoint.pth"
+pipeline = Trellis2ImageTo3DPipeline.from_pretrained("microsoft/TRELLIS.2-4B", dinov3_checkpoint="timm")
 pipeline.cuda()
 
 # 3. Load Image & Run
-image = Image.open("assets/example_image/T.png")
+INPUT_FILE_NAME = "vulcano_2"
+
+image = Image.open(f"assets/rat_imgs/input/{INPUT_FILE_NAME}.png")
 mesh = pipeline.run(image)[0]
 mesh.simplify(16777216) # nvdiffrast limit
 
 # 4. Render Video
 video = render_utils.make_pbr_vis_frames(render_utils.render_video(mesh, envmap=envmap))
-imageio.mimsave("sample.mp4", video, fps=15)
+imageio.mimsave(f"/home/bmsha/TRELLIS.2/assets/rat_imgs/output/{INPUT_FILE_NAME}.mp4", video, fps=15)
 
 # 5. Export to GLB
 glb = o_voxel.postprocess.to_glb(
@@ -45,4 +50,4 @@ glb = o_voxel.postprocess.to_glb(
     remesh_project      =   0,
     verbose             =   True
 )
-glb.export("sample.glb", extension_webp=True)
+glb.export(f"/home/bmsha/TRELLIS.2/assets/rat_imgs/output/{INPUT_FILE_NAME}.glb")

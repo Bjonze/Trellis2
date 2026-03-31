@@ -1,5 +1,6 @@
 from typing import *
 import torch
+import torch.nn.functional as F
 import math
 from .. import SparseTensor
 from .. import config
@@ -60,6 +61,10 @@ def calc_window_partition(
             'cu_seqlens': torch.cat([torch.tensor([0], device=tensor.device), torch.cumsum(seq_lens, dim=0)], dim=0).int(),
             'max_seqlen': torch.max(seq_lens)
         }
+    elif config.ATTN == 'sdpa':
+        attn_func_args = {
+            'seq_lens': seq_lens,
+        }
 
     return fwd_indices, bwd_indices, seq_lens, attn_func_args
     
@@ -113,6 +118,29 @@ def sparse_windowed_scaled_dot_product_self_attention(
         if 'flash_attn' not in globals():
             import flash_attn
         out = flash_attn.flash_attn_varlen_qkvpacked_func(qkv_feats, **attn_func_args)  # [M, H, C]
+    elif config.ATTN == 'sdpa':
+        q, k, v = qkv_feats.unbind(dim=1)                                               # [M, H, C]
+        slens = attn_func_args['seq_lens']
+        N = len(slens)
+        max_len = int(slens.max().item())
+        H, C = q.shape[-2], q.shape[-1]
+        q_padded = q.new_zeros(N, max_len, H, C)
+        k_padded = k.new_zeros(N, max_len, H, C)
+        v_padded = v.new_zeros(N, max_len, H, C)
+        mask = q.new_zeros(N, 1, max_len, max_len, dtype=torch.bool)
+        off = 0
+        for i in range(N):
+            sl = int(slens[i].item())
+            q_padded[i, :sl] = q[off:off + sl]
+            k_padded[i, :sl] = k[off:off + sl]
+            v_padded[i, :sl] = v[off:off + sl]
+            mask[i, :, :sl, :sl] = True
+            off += sl
+        out_padded = F.scaled_dot_product_attention(
+            q_padded.permute(0, 2, 1, 3), k_padded.permute(0, 2, 1, 3),
+            v_padded.permute(0, 2, 1, 3), attn_mask=mask,
+        ).permute(0, 2, 1, 3)
+        out = torch.cat([out_padded[i, :int(slens[i].item())] for i in range(N)], dim=0)
 
     out = out[bwd_indices]      # [T, H, C]
 
@@ -184,6 +212,34 @@ def sparse_windowed_scaled_dot_product_cross_attention(
             cu_seqlens_q=q_attn_func_args['cu_seqlens'], cu_seqlens_k=kv_attn_func_args['cu_seqlens'],
             max_seqlen_q=q_attn_func_args['max_seqlen'], max_seqlen_k=kv_attn_func_args['max_seqlen'],
         )  # [M, H, C]
+    elif config.ATTN == 'sdpa':
+        k, v = kv_feats.unbind(dim=1)                                                   # [M, H, C]
+        q_slens = q_attn_func_args['seq_lens']
+        kv_slens = kv_attn_func_args['seq_lens']
+        N = len(q_slens)
+        max_q = int(q_slens.max().item())
+        max_kv = int(kv_slens.max().item())
+        H, C = q_feats.shape[-2], q_feats.shape[-1]
+        CO = v.shape[-1]
+        q_padded = q_feats.new_zeros(N, max_q, H, C)
+        k_padded = k.new_zeros(N, max_kv, H, C)
+        v_padded = v.new_zeros(N, max_kv, H, CO)
+        attn_mask = q_feats.new_zeros(N, 1, max_q, max_kv, dtype=torch.bool)
+        q_off, kv_off = 0, 0
+        for i in range(N):
+            ql = int(q_slens[i].item())
+            kvl = int(kv_slens[i].item())
+            q_padded[i, :ql] = q_feats[q_off:q_off + ql]
+            k_padded[i, :kvl] = k[kv_off:kv_off + kvl]
+            v_padded[i, :kvl] = v[kv_off:kv_off + kvl]
+            attn_mask[i, :, :ql, :kvl] = True
+            q_off += ql
+            kv_off += kvl
+        out_padded = F.scaled_dot_product_attention(
+            q_padded.permute(0, 2, 1, 3), k_padded.permute(0, 2, 1, 3),
+            v_padded.permute(0, 2, 1, 3), attn_mask=attn_mask,
+        ).permute(0, 2, 1, 3)
+        out = torch.cat([out_padded[i, :int(q_slens[i].item())] for i in range(N)], dim=0)
 
     out = out[q_bwd_indices]      # [T, H, C]
 

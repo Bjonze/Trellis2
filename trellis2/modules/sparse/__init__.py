@@ -35,6 +35,7 @@ __attributes = {
     'sparse_trilinear_interpolate': 'spatial',
     'encode_seq': 'serialize',
     'decode_seq': 'serialize',
+    'SparseVectorQuantizer': 'vq',
 }
 
 __submodules = ['transformer', 'conv']
@@ -65,5 +66,6 @@ if __name__ == '__main__':
     from .conv import *
     from .spatial import *
     from .serialize import *
+    from .vq import SparseVectorQuantizer
     import transformer
     import conv

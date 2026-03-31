@@ -1,6 +1,5 @@
 from typing import *
 import os
-import copy
 import functools
 import numpy as np
 import torch
@@ -158,12 +157,13 @@ class ShapeVaeTrainer(BasicTrainer):
         for k in ret:
             ret[k] = torch.stack(ret[k])
         return ret
-    
+
     def training_losses(
         self,
         vertices: sp.SparseTensor,
         intersected: sp.SparseTensor,
         mesh: List[Mesh],
+        instance: Optional[List[str]] = None,
     ) -> Tuple[Dict, Dict]:
         """
         Compute training losses.
@@ -223,11 +223,11 @@ class ShapeVaeTrainer(BasicTrainer):
         verbose: bool = False,
     ) -> Dict:
         dataloader = DataLoader(
-            copy.deepcopy(self.dataset),
+            self.eval_dataset,
             batch_size=batch_size,
             shuffle=True,
             num_workers=1,
-            collate_fn=self.dataset.collate_fn if hasattr(self.dataset, 'collate_fn') else None,
+            collate_fn=self.eval_dataset.collate_fn if hasattr(self.eval_dataset, 'collate_fn') else None,
         )
 
         # inference
@@ -240,13 +240,14 @@ class ShapeVaeTrainer(BasicTrainer):
             data = next(iter(dataloader))
             args = {k: v[:batch] for k, v in data.items()}
             args = recursive_to_device(args, self.device)
+            gt_mesh = args['mesh']
             z = self.models['encoder'](args['vertices'], args['intersected'])
             self.models['decoder'].train()
             y = self.models['decoder'](z, args['intersected'])[0]
             z.clear_spatial_cache()
             self.models['decoder'].eval()
             y2 = self.models['decoder'](z)
-            gts.extend(args['mesh'])
+            gts.extend(gt_mesh)
             recons.extend(y)
             recons2.extend(y2)
         self.models['encoder'].train()

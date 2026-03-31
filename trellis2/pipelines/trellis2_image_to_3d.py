@@ -79,12 +79,15 @@ class Trellis2ImageTo3DPipeline(Pipeline):
         self._device = 'cpu'
 
     @classmethod
-    def from_pretrained(cls, path: str, config_file: str = "pipeline.json") -> "Trellis2ImageTo3DPipeline":
+    def from_pretrained(cls, path: str, config_file: str = "pipeline.json", dinov3_checkpoint: str = None) -> "Trellis2ImageTo3DPipeline":
         """
         Load a pretrained model.
 
         Args:
             path (str): The path to the model. Can be either local path or a Hugging Face repository.
+            dinov3_checkpoint (str): Optional path to a local DINOv3 checkpoint file (.pth).
+                Pass ``"timm"`` to auto-download weights via the timm library (no
+                HuggingFace access required). If None, loads from HuggingFace transformers.
         """
         pipeline = super().from_pretrained(path, config_file)
         args = pipeline._pretrained_args
@@ -101,8 +104,15 @@ class Trellis2ImageTo3DPipeline(Pipeline):
         pipeline.shape_slat_normalization = args['shape_slat_normalization']
         pipeline.tex_slat_normalization = args['tex_slat_normalization']
 
-        pipeline.image_cond_model = getattr(image_feature_extractor, args['image_cond_model']['name'])(**args['image_cond_model']['args'])
-        pipeline.rembg_model = getattr(rembg, args['rembg_model']['name'])(**args['rembg_model']['args'])
+        image_cond_args = dict(args['image_cond_model']['args'])
+        if dinov3_checkpoint is not None:
+            image_cond_args['checkpoint_path'] = dinov3_checkpoint
+        pipeline.image_cond_model = getattr(image_feature_extractor, args['image_cond_model']['name'])(**image_cond_args)
+
+        rembg_args = dict(args['rembg_model']['args'])
+        if rembg_args.get('model_name') == 'briaai/RMBG-2.0':
+            rembg_args['model_name'] = 'ZhengPeng7/BiRefNet'
+        pipeline.rembg_model = getattr(rembg, args['rembg_model']['name'])(**rembg_args)
         
         pipeline.low_vram = args.get('low_vram', True)
         pipeline.default_pipeline_type = args.get('default_pipeline_type', '1024_cascade')

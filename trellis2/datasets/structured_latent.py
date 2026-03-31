@@ -25,6 +25,21 @@ class SLatVisMixin:
         self.pretrained_slat_dec = pretrained_slat_dec
         self.slat_dec_path = slat_dec_path
         self.slat_dec_ckpt = slat_dec_ckpt
+
+    def _resolve_slat_ckpt(self) -> str:
+        if self.slat_dec_ckpt != 'latest':
+            return self.slat_dec_ckpt
+        ckpt_dir = os.path.join(self.slat_dec_path, 'ckpts')
+        ckpt_steps = []
+        for file_name in os.listdir(ckpt_dir):
+            if file_name.startswith('decoder_') and file_name.endswith('.pt'):
+                ckpt_steps.append(file_name[len('decoder_'):-3])
+        if not ckpt_steps:
+            raise FileNotFoundError(f'No decoder checkpoints found in {ckpt_dir}')
+        numeric_steps = [step for step in ckpt_steps if step.isdigit()]
+        if numeric_steps:
+            return max(numeric_steps, key=int)
+        return sorted(ckpt_steps)[-1]
         
     def _loading_slat_dec(self):
         if self.slat_dec is not None:
@@ -32,7 +47,8 @@ class SLatVisMixin:
         if self.slat_dec_path is not None:
             cfg = json.load(open(os.path.join(self.slat_dec_path, 'config.json'), 'r'))
             decoder = getattr(models, cfg['models']['decoder']['name'])(**cfg['models']['decoder']['args'])
-            ckpt_path = os.path.join(self.slat_dec_path, 'ckpts', f'decoder_{self.slat_dec_ckpt}.pt')
+            ckpt_step = self._resolve_slat_ckpt()
+            ckpt_path = os.path.join(self.slat_dec_path, 'ckpts', f'decoder_{ckpt_step}.pt')
             decoder.load_state_dict(torch.load(ckpt_path, map_location='cpu', weights_only=True))
         else:
             decoder = models.from_pretrained(self.pretrained_slat_dec)
