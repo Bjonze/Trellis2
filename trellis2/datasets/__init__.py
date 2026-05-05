@@ -3,6 +3,7 @@ import importlib
 __attributes = {
     'FlexiDualGridDataset': 'flexi_dual_grid',
     'OvoxFlexiDualGridDataset': 'ovox_flexi_dual_grid',
+    'ContrastiveOvoxFlexiDualGridDataset': 'contrastive_ovox',
     'SparseVoxelPbrDataset':'sparse_voxel_pbr',
     
     'SparseStructureLatent': 'sparse_structure_latent',
@@ -41,6 +42,7 @@ def __getattr__(name):
 if __name__ == '__main__':    
     from .flexi_dual_grid import FlexiDualGridDataset
     from .ovox_flexi_dual_grid import OvoxFlexiDualGridDataset
+    from .contrastive_ovox import ContrastiveOvoxFlexiDualGridDataset
     from .sparse_voxel_pbr import SparseVoxelPbrDataset
     
     from .sparse_structure_latent import SparseStructureLatent, ImageConditionedSparseStructureLatent

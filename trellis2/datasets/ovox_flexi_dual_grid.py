@@ -43,7 +43,7 @@ class OvoxFlexiDualGridVisMixin:
                 torch.tensor([0, 0, 0]).float().cuda(),
                 torch.tensor([0, 0, 1]).float().cuda(),
             )
-            intrinsics = utils3d.torch.intrinsics_from_fov_xy(fov, fov)
+            intrinsics = utils3d.torch.intrinsics_from_fov(fov_x=fov, fov_y=fov)
             exts.append(extrinsics)
             ints.append(intrinsics)
 

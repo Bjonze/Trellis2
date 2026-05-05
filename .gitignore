@@ -1,8 +1,27 @@
-# ignore everything in outputs/
+# Training outputs (note: directory is `output/`, singular — the previous
+# entry only matched `outputs/`, so 10 GB of checkpoints slipped past it)
+output/
 outputs/
+output_*/
+checkpoints/
+checkpoints_*/
+runs/
 
 #ignore everything in assets/
 assets/
+
+montages/
+
+# Logs / experiment trackers
+wandb/
+tb_logs/
+*.log
+
+# Model / checkpoint binaries
+*.pt
+*.pth
+*.ckpt
+*.safetensors
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

@@ -1,0 +1,92 @@
+{
+    "models": {
+        "encoder": {
+            "name": "FlexiDualGridContrastiveEncoder",
+            "args": {
+                "model_channels": [64, 128, 256, 512],
+                "latent_channels": 32,
+                "num_blocks": [0, 4, 8, 4],
+                "block_type": [
+                    "SparseConvNeXtBlock3d",
+                    "SparseConvNeXtBlock3d",
+                    "SparseConvNeXtBlock3d",
+                    "SparseConvNeXtBlock3d"
+                ],
+                "down_block_type": [
+                    "SparseResBlockS2C3d",
+                    "SparseResBlockS2C3d",
+                    "SparseResBlockS2C3d"
+                ],
+                "block_args": [
+                    {"use_checkpoint": false},
+                    {"use_checkpoint": false},
+                    {"use_checkpoint": false},
+                    {"use_checkpoint": false}
+                ],
+                "projection_dim": 128,
+                "use_fp16": false
+            }
+        }
+    },
+    "dataset": {
+        "name": "ContrastiveOvoxFlexiDualGridDataset",
+        "args": {
+            "resolution": 128,
+            "max_active_voxels": 300000,
+            "file_pattern": "*.npz",
+            "elastic_config": {
+                "control_grid_size": 12,
+                "magnitude": 15.0,
+                "min_survival_ratio": 0.5
+            },
+            "cutout_config": {
+                "num_cutouts": 3,
+                "cutout_size_range": [0.1, 0.3],
+                "min_surviving_voxels": 100
+            }
+        }
+    },
+    "data_split": {
+        "test_ratio": 0.1,
+        "seed": 20260310
+    },
+    "trainer": {
+        "name": "ContrastiveTrainer",
+        "args": {
+            "max_steps": 100000,
+            "batch_size_per_gpu": 32,
+            "batch_split": 2,
+            "snapshot_batch_size": 8,
+            "snapshot_num_samples": 32,
+            "initial_snapshot_num_samples": 0,
+            "snapshot_dataset_num_samples": 0,
+            "optimizer": {
+                "name": "AdamW",
+                "args": {
+                    "lr": 1e-4,
+                    "weight_decay": 1e-4
+                }
+            },
+            "grad_clip": {
+                "name": "AdaptiveGradClipper",
+                "args": {
+                    "max_norm": 1.0,
+                    "clip_percentile": 95
+                }
+            },
+            "wandb_config": {                                                                                                  
+                "project": "trellis2-contrastive",                                                                             
+                "name": "contrastive_ovox_128",                                                                                
+                "mode": "online"                                                                                               
+            }, 
+            "ema_rate": [0.9999],
+            "fp16_mode": "amp",
+            "temperature": 0.1,
+            "gather_distributed": true,
+            "i_print": 100,
+            "i_log": 200,
+            "i_sample": 5000,
+            "i_save": 5000
+        }
+    }
+}

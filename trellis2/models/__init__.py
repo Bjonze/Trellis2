@@ -22,6 +22,10 @@ __attributes = {
     'FlexiDualGridVaeDecoder': 'sc_vaes.fdg_vae',
     'FlexiDualGridVQEncoder': 'sc_vaes.fdg_vqvae',
     'FlexiDualGridVQDecoder': 'sc_vaes.fdg_vqvae',
+
+    # SC-VAE Contrastive encoders
+    'SparseUnetContrastiveEncoder': 'sc_vaes.fdg_contrastive',
+    'FlexiDualGridContrastiveEncoder': 'sc_vaes.fdg_contrastive',
 }
 
 __submodules = []
@@ -86,3 +90,4 @@ if __name__ == '__main__':
     from .sc_vaes.sparse_unet_vae import SparseUnetVaeEncoder, SparseUnetVaeDecoder
     from .sc_vaes.fdg_vae import FlexiDualGridVaeEncoder, FlexiDualGridVaeDecoder
     from .sc_vaes.fdg_vqvae import FlexiDualGridVQEncoder, FlexiDualGridVQDecoder
+    from .sc_vaes.fdg_contrastive import SparseUnetContrastiveEncoder, FlexiDualGridContrastiveEncoder

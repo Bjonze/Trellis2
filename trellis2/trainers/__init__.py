@@ -28,6 +28,9 @@ __attributes = {
     'SparseVQDiffusionTrainer': 'vq_diffusion.sparse_vq_diffusion',
     'SparseVQDiffusionCFGTrainer': 'vq_diffusion.sparse_vq_diffusion',
     'ScalarConditionedSparseVQDiffusionCFGTrainer': 'vq_diffusion.sparse_vq_diffusion',
+
+    # Contrastive
+    'ContrastiveTrainer': 'contrastive.contrastive',
 }
 
 __submodules = []
@@ -84,3 +87,5 @@ if __name__ == '__main__':
         SparseVQDiffusionCFGTrainer,
         ScalarConditionedSparseVQDiffusionCFGTrainer,
     )
+
+    from .contrastive.contrastive import ContrastiveTrainer
